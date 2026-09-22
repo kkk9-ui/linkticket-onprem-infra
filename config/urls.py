@@ -1,0 +1,20 @@
+"""
+프로젝트 루트 URL. 각 앱의 urls.py를 /api/ 하위로 include한다.
+참조: 개발 기능 명세서 v2.0 13.3절 API 목록 (모든 API 경로는 /api/ 프리픽스를 갖는다)
+"""
+from django.contrib import admin
+from django.urls import include, path
+
+urlpatterns = [
+    # Django 기본 관리자 사이트. 명세서의 /api/admin/* (운영 관리 API)와 경로가
+    # 겹치지 않도록 /admin-site/로 분리했다.
+    path("admin-site/", admin.site.urls),
+    path("api/", include("accounts.urls")),
+    path("api/", include("catalog.urls")),
+    path("api/", include("reservations.urls")),
+    path("api/", include("payments.urls")),
+    path("api/", include("tickets.urls")),
+    path("api/", include("coupons.urls")),
+    path("api/", include("events.urls")),
+    path("api/", include("notices.urls")),
+]
