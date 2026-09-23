@@ -330,6 +330,7 @@
       <h1>음악이 만드는<br>특별한 순간</h1>
       <p>좋은 공연은, 언제나 당신의 일상을 더 특별하게 합니다.</p>
     </div>
+    <div class="page-hero-side">Live<br>More<br>Music</div>
   </section>
 
   <div class="strip">
@@ -474,6 +475,21 @@ async function fetchJSON(path, fallback) {
   }
 }
 
+async function fetchAuthMe() {
+  // /api/auth/me/ 는 새 컨벤션(DRF)에서 200+{success,data:{회원정보}} 또는 401로 응답합니다.
+  // fetchJSON의 "실패하면 그냥 fallback" 방식과 달리, 401은 "확실히 로그아웃 상태"로
+  // 구분해서 처리해야 해서 별도 함수로 뺐습니다.
+  try {
+    const res = await fetch("/api/auth/me/", { headers: { Accept: "application/json" }, credentials: "include" });
+    if (!res.ok) return { logged_in: false };
+    const body = await res.json();
+    return { logged_in: true, ...(body.data || {}) };
+  } catch (err) {
+    console.warn("[stub] /api/auth/me/ 응답 실패, 더미 데이터 사용:", err.message);
+    return { logged_in: false };
+  }
+}
+
 function showToast(text) {
   const toast = document.createElement("div");
   toast.className = "toast";
@@ -486,12 +502,12 @@ function showToast(text) {
 function renderAuth(user) {
   const area = document.getElementById("auth-area");
   if (user && user.logged_in) {
-    area.innerHTML = `<a href="/mypage">${user.name}님</a><span class="sep">|</span><a href="#" id="logout-link">로그아웃</a>`;
+    area.innerHTML = `<a href="/mypage/">${user.name}님</a><span class="sep">|</span><a href="#" id="logout-link">로그아웃</a>`;
     document.getElementById("logout-link").addEventListener("click", async (e) => {
       e.preventDefault();
       let message = "로그아웃 되었습니다.";
       try {
-        const res = await fetch("/api/logout/", { method: "POST", credentials: "include" });
+        const res = await fetch("/api/auth/logout/", { method: "POST", credentials: "include" });
         const data = await res.json();
         message = data.message || message;
       } catch (err) {
@@ -530,10 +546,10 @@ function setupSessionVisibilityWatcher() {
 }
 async function checkSessionStatus() {
   try {
-    const res = await fetch("/api/auth/me", { headers: { Accept: "application/json" }, credentials: "include" });
-    if (!res.ok) return;
-    const user = await res.json();
-    const nowLoggedIn = !!user.logged_in;
+    const res = await fetch("/api/auth/me/", { headers: { Accept: "application/json" }, credentials: "include" });
+    // 새 방식: 로그인 상태면 200, 아니면 401 — 상태코드 자체로 판단 (본문 파싱 불필요)
+    const nowLoggedIn = res.ok;
+    const user = { logged_in: nowLoggedIn };
     if (sessionKnownLoggedIn === true && nowLoggedIn === false) {
       renderAuth(user);
       openSessionExpiredModal();
@@ -545,7 +561,24 @@ async function checkSessionStatus() {
 }
 
 /* ── 공연 카드 렌더링 (메인 페이지와 동일한 이미지 프리로드 방식) ── */
-function renderPerformances(list) {
+const GENRE_KO = { CONCERT: "콘서트", MUSICAL: "뮤지컬", FESTIVAL: "페스티벌", PLAY: "연극", CLASSICAL: "클래식", FANMEETING: "팬미팅", EXHIBITION_ETC: "전시/기타" };
+
+// 실제 WAS(DRF, /api/performances/) 응답은 performance_id/performance_name/genre(영문코드) 형태라
+// 우리 화면이 기대하는 id/title/category/venue 형태로 변환해줍니다.
+// (date/tags/badge는 이 목록 API엔 아직 없어서 표시가 안 될 수 있음 — 카드가 그 필드 없이도
+// 동작하도록 이미 만들어뒀지만, 필요하면 나중에 이 목록 API에도 필드 추가 요청 필요)
+function normalizePerformance(p) {
+  if (p.performance_id === undefined) return p;
+  return {
+    id: p.performance_id,
+    title: p.performance_name,
+    category: GENRE_KO[p.genre] || p.genre,
+    venue: p.venue_name,
+  };
+}
+
+function renderPerformances(rawList) {
+  const list = (Array.isArray(rawList) ? rawList : rawList.results || []).map(normalizePerformance);
   const grid = document.getElementById("performance-grid");
   grid.innerHTML = "";
   if (list.length === 0) {
@@ -555,7 +588,7 @@ function renderPerformances(list) {
   list.forEach((p) => {
     const card = document.createElement("a");
     card.className = "perf-card";
-    card.href = `/performance/${p.id}`;
+    card.href = `/performances/${p.id}`;
     const dateRow = p.date ? `<div class="date"><span>📅</span><span>${p.date}</span></div>` : "";
     const tagsRow = (p.tags && p.tags.length)
       ? `<div class="tags">${p.tags.map((t) => `<span>#${t}</span>`).join("")}</div>` : "";
@@ -704,11 +737,12 @@ async function init() {
   setupSidebarFilters();
 
   const [user, performances] = await Promise.all([
-    fetchJSON("/api/auth/me", { logged_in: false }),
-    fetchJSON("/api/performances", FALLBACK_PERFORMANCES),
+    fetchAuthMe(),
+    fetchJSON("/api/performances/", FALLBACK_PERFORMANCES),
   ]);
 
-  ALL_PERFORMANCES = performances;
+  const rawPerformances = Array.isArray(performances) ? performances : (performances.results || []);
+  ALL_PERFORMANCES = rawPerformances.map(normalizePerformance);
   sessionKnownLoggedIn = !!user.logged_in;
 
   renderAuth(user);

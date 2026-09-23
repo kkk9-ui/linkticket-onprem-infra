@@ -367,6 +367,10 @@
   <div class="page-layout">
    <div class="main-col">
     <section class="hero">
+      <div class="hero-side">
+        Your Stage<br>Your Ticket
+        <div class="sub">LIVE MUSIC<br>BETTER TOGETHER</div>
+      </div>
       <div class="hero-inner">
         <div class="hero-tag">MUSIC CONNECTS US</div>
         <h1>특별한 순간,<br><span class="hl">언제나 당신과</span></h1>
@@ -551,6 +555,21 @@ async function fetchJSON(path, fallback) {
   }
 }
 
+async function fetchAuthMe() {
+  // /api/auth/me/ 는 새 컨벤션(DRF)에서 200+{success,data:{회원정보}} 또는 401로 응답합니다.
+  // fetchJSON의 "실패하면 그냥 fallback" 방식과 달리, 401은 "확실히 로그아웃 상태"로
+  // 구분해서 처리해야 해서 별도 함수로 뺐습니다.
+  try {
+    const res = await fetch("/api/auth/me/", { headers: { Accept: "application/json" }, credentials: "include" });
+    if (!res.ok) return { logged_in: false };
+    const body = await res.json();
+    return { logged_in: true, ...(body.data || {}) };
+  } catch (err) {
+    console.warn("[stub] /api/auth/me/ 응답 실패, 더미 데이터 사용:", err.message);
+    return { logged_in: false };
+  }
+}
+
 function showToast(text) {
   const toast = document.createElement("div");
   toast.className = "toast";
@@ -565,12 +584,12 @@ function showToast(text) {
 function renderAuth(user) {
   const area = document.getElementById("auth-area");
   if (user && user.logged_in) {
-    area.innerHTML = `<a href="/mypage">${user.name}님</a><span class="sep">|</span><a href="#" id="logout-link">로그아웃</a>`;
+    area.innerHTML = `<a href="/mypage/">${user.name}님</a><span class="sep">|</span><a href="#" id="logout-link">로그아웃</a>`;
     document.getElementById("logout-link").addEventListener("click", async (e) => {
       e.preventDefault();
       let message = "로그아웃 되었습니다.";
       try {
-        const res = await fetch("/api/logout/", { method: "POST", credentials: "include" });
+        const res = await fetch("/api/auth/logout/", { method: "POST", credentials: "include" });
         const data = await res.json();
         message = data.message || message;
       } catch (err) { message = "로그아웃 요청에 실패했습니다."; }
@@ -591,7 +610,7 @@ function renderSidebarLoginCard(user) {
         <div class="avatar">👤</div>
         <p>${user.name}님,<br>오늘도 좋은 공연 즐기세요!</p>
       </div>
-      <a href="/mypage" class="submit-btn" style="display:block; box-sizing:border-box; text-align:center; text-decoration:none;">마이페이지</a>
+      <a href="/mypage/" class="submit-btn" style="display:block; box-sizing:border-box; text-align:center; text-decoration:none;">마이페이지</a>
     `;
     return;
   }
@@ -624,7 +643,7 @@ function renderSidebarLoginCard(user) {
     const remember = document.getElementById("sb-remember").checked;
     if (!loginId || !password) { showToast("아이디와 비밀번호를 입력해주세요."); return; }
     try {
-      const res = await fetch("/api/login/", {
+      const res = await fetch("/api/auth/login/", {
         method: "POST", credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ login_id: loginId, password }),
@@ -661,10 +680,10 @@ function setupSessionVisibilityWatcher() {
 }
 async function checkSessionStatus() {
   try {
-    const res = await fetch("/api/auth/me", { headers: { Accept: "application/json" }, credentials: "include" });
-    if (!res.ok) return;
-    const user = await res.json();
-    const nowLoggedIn = !!user.logged_in;
+    const res = await fetch("/api/auth/me/", { headers: { Accept: "application/json" }, credentials: "include" });
+    // 새 방식: 로그인 상태면 200, 아니면 401 — 상태코드 자체로 판단 (본문 파싱 불필요)
+    const nowLoggedIn = res.ok;
+    const user = { logged_in: nowLoggedIn };
     if (sessionKnownLoggedIn === true && nowLoggedIn === false) {
       renderAuth(user); renderSidebarLoginCard(user); openSessionExpiredModal();
     }
@@ -877,7 +896,23 @@ function setupQuickBooking() {
 }
 
 /* ── 공지사항 목록 ── */
-function renderNoticeList(notices) {
+const NOTICE_TYPE_KO = { NOTICE: "공지", EVENT: "이벤트", GUIDE: "안내", MAINTENANCE: "점검" };
+
+// 실제 WAS(DRF) 응답은 {notice_id, notice_type, title, published_at, ...} 형태라
+// 우리 화면이 기대하는 {id, tag, title, date} 형태로 변환해줍니다.
+// (더미 데이터는 이미 우리 형태라 그대로 통과시킴)
+function normalizeNotice(n) {
+  if (n.notice_id === undefined) return n;
+  return {
+    id: n.notice_id,
+    tag: NOTICE_TYPE_KO[n.notice_type] || n.notice_type,
+    title: n.title,
+    date: n.published_at ? n.published_at.slice(0, 10).replace(/-/g, ".") : "",
+  };
+}
+
+function renderNoticeList(rawNotices) {
+  const notices = (Array.isArray(rawNotices) ? rawNotices : rawNotices.results || []).map(normalizeNotice);
   const el = document.getElementById("notice-list");
   el.innerHTML = "";
   const tagClass = { "이벤트": "event", "점검": "warn" };
@@ -927,9 +962,9 @@ async function init() {
   setupHeroCarousel();
 
   const [user, performances, notices] = await Promise.all([
-    fetchJSON("/api/auth/me", { logged_in: false }),
-    fetchJSON("/api/performances", FALLBACK_PERFORMANCES),
-    fetchJSON("/api/notices", FALLBACK_NOTICES),
+    fetchAuthMe(),
+    fetchJSON("/api/performances/popular/", FALLBACK_PERFORMANCES),
+    fetchJSON("/api/notices/", FALLBACK_NOTICES),
   ]);
 
   sessionKnownLoggedIn = !!user.logged_in;
