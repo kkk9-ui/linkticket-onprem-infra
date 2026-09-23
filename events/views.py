@@ -14,10 +14,25 @@ from .serializers import EventSerializer
 
 
 class EventListView(generics.ListAPIView):
-    """GET /api/events/"""
+    """GET /api/events/?event_type=PREORDER"""
+
+    serializer_class = EventSerializer
+
+    def get_queryset(self):
+        qs = Event.objects.all().order_by("-event_start")
+        event_type = self.request.query_params.get("event_type")
+        if event_type:
+            qs = qs.filter(event_type=event_type)
+        return qs
+
+
+class EventDetailView(generics.RetrieveAPIView):
+    """GET /api/events/{event_id}/"""
 
     queryset = Event.objects.all()
     serializer_class = EventSerializer
+    lookup_url_kwarg = "event_id"
+    lookup_field = "pk"
 
 
 class EventParticipateView(APIView):
