@@ -6,11 +6,17 @@ from rest_framework import generics, permissions
 from rest_framework.views import APIView
 
 from common.exceptions import PermissionDeniedError
+from common.mixins import EnvelopeMixin
 from common.permissions import IsAdmin
 from common.response import success_response
 
-from .models import Member
-from .serializers import MemberRegisterSerializer, MemberSerializer, MemberStatusUpdateSerializer
+from .models import Member, MemberRole
+from .serializers import (
+    MemberRegisterSerializer,
+    MemberSerializer,
+    MemberStatusUpdateSerializer,
+    StaffAccountCreateSerializer,
+)
 
 
 class LoginView(APIView):
@@ -36,23 +42,7 @@ class LogoutView(APIView):
         return success_response()
 
 
-class MemberMeView(APIView):
-    """
-    GET /api/auth/me/ — 지금 로그인된 사용자가 누군지 확인.
-    (기존 스켈레톤에 없던 엔드포인트 — WEB 프론트가 모든 페이지 헤더에서
-    로그인 상태 표시·세션 만료 감지에 쓰고 있어서 새로 추가함)
-
-    비로그인 상태면 401을 반환합니다. 프론트는 401을 "로그인 안 됨"으로 처리하도록
-    이미 되어있어서, 굳이 200 + {"logged_in": false} 형태로 응답할 필요는 없습니다.
-    """
-
-    def get(self, request):
-        if not request.user.is_authenticated:
-            raise PermissionDeniedError("로그인이 필요합니다.")
-        return success_response(MemberSerializer(request.user).data)
-
-
-class MemberRegisterView(generics.CreateAPIView):
+class MemberRegisterView(EnvelopeMixin, generics.CreateAPIView):
     """POST /api/auth/register/ — 14장 회원가입 화면"""
 
     queryset = Member.objects.all()
@@ -60,7 +50,7 @@ class MemberRegisterView(generics.CreateAPIView):
     permission_classes = [permissions.AllowAny]
 
 
-class AdminMemberListView(generics.ListAPIView):
+class AdminMemberListView(EnvelopeMixin, generics.ListAPIView):
     """GET /api/admin/members/ — 11.1절 회원 관리 목록"""
 
     queryset = Member.objects.all().order_by("-joined_at")
@@ -82,3 +72,16 @@ class AdminMemberStatusUpdateView(APIView):
             setattr(member, field, value)
         member.save(update_fields=changed_fields + ["updated_at"])
         return success_response(MemberSerializer(member).data)
+
+
+class AdminStaffListCreateView(EnvelopeMixin, generics.ListCreateAPIView):
+    """GET/POST /api/admin/staff/ — 14.9절 관리자 페이지 '직원 목록 조회' / '직원 아이디 부여'.
+    GET은 MemberSerializer로 목록을, POST는 StaffAccountCreateSerializer로 계정 발급을 처리한다
+    (하나의 URL에 조회/생성을 함께 두는 유일한 예외 — member_status 등 상세 변경은 여전히
+    AdminMemberStatusUpdateView를 통해서만 한다)."""
+
+    queryset = Member.objects.filter(role=MemberRole.STAFF).order_by("-joined_at")
+    permission_classes = [IsAdmin]
+
+    def get_serializer_class(self):
+        return StaffAccountCreateSerializer if self.request.method == "POST" else MemberSerializer
