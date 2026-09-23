@@ -22,12 +22,33 @@ class PerformanceScheduleSerializer(serializers.ModelSerializer):
             "schedule_id", "performance", "performance_date", "start_time", "end_time",
             "sale_status", "sale_start_at", "sale_end_at",
         ]
-        # performance는 URL의 performance_id로부터 StaffPerformanceScheduleCreateView.perform_create()가
-        # 채운다 — 요청 바디에서는 받지 않는다(읽기 응답에는 그대로 노출).
-        read_only_fields = ["schedule_id", "performance"]
 
 
 class SeatSerializer(serializers.ModelSerializer):
     class Meta:
         model = Seat
         fields = ["seat_id", "schedule", "seat_number", "seat_grade", "seat_price", "seat_status"]
+
+
+class PopularPerformanceSerializer(serializers.ModelSerializer):
+    """
+    새로 추가 — 메인 페이지 '인기 공연' 카드 전용.
+    WEB 프론트가 기대하는 필드명(id/title/category/venue/date/badge) 그대로 내려줌.
+    get_genre_display()로 한글 라벨로 변환, 날짜/뱃지는 view에서 annotate/계산해서 채워줌.
+    """
+    id = serializers.IntegerField(source="performance_id")
+    title = serializers.CharField(source="performance_name")
+    category = serializers.CharField(source="get_genre_display")
+    venue = serializers.CharField(source="venue_name")
+    date = serializers.SerializerMethodField()
+    badge = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Performance
+        fields = ["id", "title", "category", "venue", "date", "badge"]
+
+    def get_date(self, obj):
+        return getattr(obj, "display_date", None)
+
+    def get_badge(self, obj):
+        return getattr(obj, "badge", None)
