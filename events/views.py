@@ -12,6 +12,9 @@ from . import services
 from .models import Event
 from .serializers import EventSerializer
 
+from rest_framework.response import Response
+from .serializers import NFT_CATALOG, NftCatalogSerializer
+
 
 class EventListView(generics.ListAPIView):
     """GET /api/events/?event_type=PREORDER"""
@@ -56,3 +59,31 @@ class AdminEventCreateView(generics.CreateAPIView):
     queryset = Event.objects.all()
     serializer_class = EventSerializer
     permission_classes = [IsAdmin]
+
+ 
+class NftListView(APIView):
+    """GET /api/nft/  -> NFT 컬렉션(구매 가능한 상품) 목록"""
+ 
+    def get(self, request):
+        items = NFT_CATALOG
+        category = request.query_params.get("category")
+        artist = request.query_params.get("artist")
+        if category:
+            items = [n for n in items if n["category"] == category]
+        if artist:
+            items = [n for n in items if n["artist"] == artist]
+ 
+        serializer = NftCatalogSerializer(items, many=True)
+        return success_response(serializer.data)
+ 
+ 
+class NftDetailView(APIView):
+    """GET /api/nft/{nft_id}/ -> NFT 컬렉션 상세 (nft_payment.html에서 사용)"""
+ 
+    def get(self, request, nft_id):
+        item = next((n for n in NFT_CATALOG if n["nft_id"] == nft_id), None)
+        if item is None:
+            return Response({"detail": "해당 NFT를 찾을 수 없습니다."}, status=404)
+ 
+        serializer = NftCatalogSerializer(item)
+        return success_response(serializer.data)
