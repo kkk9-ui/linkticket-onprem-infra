@@ -1,5 +1,5 @@
 """
-참조: 개발 기능 명세서 v2.0 14.6절(마이페이지), 11.1절(회원 관리)
+참조: 개발 기능 명세서 v2.0 14.6절(마이페이지), 11.1절(회원 관리), 14.9절(관리자 화면)
 """
 from rest_framework import serializers
 
@@ -29,3 +29,18 @@ class MemberStatusUpdateSerializer(serializers.Serializer):
 
     member_status = serializers.ChoiceField(choices=MemberStatus.choices, required=False)
     role = serializers.ChoiceField(choices=MemberRole.choices, required=False)
+
+
+class StaffAccountCreateSerializer(serializers.ModelSerializer):
+    """14.9절: 관리자 페이지 '직원 아이디 부여'. role은 항상 STAFF로 고정된다."""
+
+    password = serializers.CharField(write_only=True)
+
+    class Meta:
+        model = Member
+        fields = ["member_id", "login_id", "name", "phone", "email", "password"]
+        read_only_fields = ["member_id"]
+
+    def create(self, validated_data):
+        validated_data["role"] = MemberRole.STAFF
+        return Member.objects.create_user(**validated_data)

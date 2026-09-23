@@ -22,6 +22,9 @@ class PerformanceScheduleSerializer(serializers.ModelSerializer):
             "schedule_id", "performance", "performance_date", "start_time", "end_time",
             "sale_status", "sale_start_at", "sale_end_at",
         ]
+        # performance는 URL의 performance_id로부터 StaffPerformanceScheduleCreateView.perform_create()가
+        # 채운다 — 요청 바디에서는 받지 않는다(읽기 응답에는 그대로 노출).
+        read_only_fields = ["schedule_id", "performance"]
 
 
 class SeatSerializer(serializers.ModelSerializer):

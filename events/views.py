@@ -3,63 +3,62 @@
 """
 from rest_framework import generics
 from rest_framework.views import APIView
-
+from rest_framework.response import Response
+ 
+from common.mixins import EnvelopeMixin
 from common.permissions import IsAdmin
 from common.response import success_response
 from reservations.models import Reservation
-
+ 
 from . import services
 from .models import Event
-from .serializers import EventSerializer
-
-from rest_framework.response import Response
-from .serializers import NFT_CATALOG, NftCatalogSerializer
-
-
-class EventListView(generics.ListAPIView):
+from .serializers import EventSerializer, NFT_CATALOG, NftCatalogSerializer
+ 
+ 
+class EventListView(EnvelopeMixin, generics.ListAPIView):
     """GET /api/events/?event_type=PREORDER"""
-
+ 
     serializer_class = EventSerializer
-
+ 
     def get_queryset(self):
         qs = Event.objects.all().order_by("-event_start")
         event_type = self.request.query_params.get("event_type")
         if event_type:
             qs = qs.filter(event_type=event_type)
         return qs
-
-
+ 
+ 
 class EventDetailView(generics.RetrieveAPIView):
     """GET /api/events/{event_id}/"""
-
+ 
     queryset = Event.objects.all()
     serializer_class = EventSerializer
     lookup_url_kwarg = "event_id"
     lookup_field = "pk"
-
-
+ 
+ 
 class EventParticipateView(APIView):
     """POST /api/events/{id}/participate/"""
-
+ 
     def post(self, request, event_id):
         event = Event.objects.get(pk=event_id)
         reservation_id = request.data.get("reservation_id")
         reservation = Reservation.objects.get(pk=reservation_id) if reservation_id else None
-
+ 
         if reservation and not services.is_reservation_eligible(event, reservation):
             return success_response({"eligible": False})
-
+ 
         reward = services.grant_event_reward(request.user, event, reservation)
         return success_response({"eligible": True, "reward_id": reward.reward_id})
-
-
-class AdminEventCreateView(generics.CreateAPIView):
+ 
+ 
+class AdminEventCreateView(EnvelopeMixin, generics.CreateAPIView):
     """POST /api/admin/events/ — 10.7절/11.1절"""
-
+ 
     queryset = Event.objects.all()
     serializer_class = EventSerializer
     permission_classes = [IsAdmin]
-
+ 
  
 class NftListView(APIView):
     """GET /api/nft/  -> NFT 컬렉션(구매 가능한 상품) 목록"""

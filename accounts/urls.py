@@ -12,4 +12,5 @@ urlpatterns = [
         views.AdminMemberStatusUpdateView.as_view(),
         name="admin-member-status-update",
     ),
+    path("admin/staff/", views.AdminStaffListCreateView.as_view(), name="admin-staff-list-create"),
 ]
