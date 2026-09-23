@@ -6,11 +6,17 @@ from rest_framework import generics, permissions
 from rest_framework.views import APIView
 
 from common.exceptions import PermissionDeniedError
+from common.mixins import EnvelopeMixin
 from common.permissions import IsAdmin
 from common.response import success_response
 
-from .models import Member
-from .serializers import MemberRegisterSerializer, MemberSerializer, MemberStatusUpdateSerializer
+from .models import Member, MemberRole
+from .serializers import (
+    MemberRegisterSerializer,
+    MemberSerializer,
+    MemberStatusUpdateSerializer,
+    StaffAccountCreateSerializer,
+)
 
 
 class LoginView(APIView):
@@ -36,7 +42,7 @@ class LogoutView(APIView):
         return success_response()
 
 
-class MemberRegisterView(generics.CreateAPIView):
+class MemberRegisterView(EnvelopeMixin, generics.CreateAPIView):
     """POST /api/auth/register/ — 14장 회원가입 화면"""
 
     queryset = Member.objects.all()
@@ -44,7 +50,7 @@ class MemberRegisterView(generics.CreateAPIView):
     permission_classes = [permissions.AllowAny]
 
 
-class AdminMemberListView(generics.ListAPIView):
+class AdminMemberListView(EnvelopeMixin, generics.ListAPIView):
     """GET /api/admin/members/ — 11.1절 회원 관리 목록"""
 
     queryset = Member.objects.all().order_by("-joined_at")
@@ -66,3 +72,16 @@ class AdminMemberStatusUpdateView(APIView):
             setattr(member, field, value)
         member.save(update_fields=changed_fields + ["updated_at"])
         return success_response(MemberSerializer(member).data)
+
+
+class AdminStaffListCreateView(EnvelopeMixin, generics.ListCreateAPIView):
+    """GET/POST /api/admin/staff/ — 14.9절 관리자 페이지 '직원 목록 조회' / '직원 아이디 부여'.
+    GET은 MemberSerializer로 목록을, POST는 StaffAccountCreateSerializer로 계정 발급을 처리한다
+    (하나의 URL에 조회/생성을 함께 두는 유일한 예외 — member_status 등 상세 변경은 여전히
+    AdminMemberStatusUpdateView를 통해서만 한다)."""
+
+    queryset = Member.objects.filter(role=MemberRole.STAFF).order_by("-joined_at")
+    permission_classes = [IsAdmin]
+
+    def get_serializer_class(self):
+        return StaffAccountCreateSerializer if self.request.method == "POST" else MemberSerializer

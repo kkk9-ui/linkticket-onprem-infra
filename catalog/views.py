@@ -4,7 +4,8 @@
 from rest_framework import generics, permissions
 from rest_framework.views import APIView
 
-from common.permissions import IsAdmin
+from common.mixins import EnvelopeMixin
+from common.permissions import IsStaffOrAdmin
 from common.response import success_response
 
 from . import services
@@ -17,7 +18,7 @@ from .serializers import (
 )
 
 
-class PerformanceListView(generics.ListAPIView):
+class PerformanceListView(EnvelopeMixin, generics.ListAPIView):
     """GET /api/performances/ — 14.1절"""
 
     serializer_class = PerformanceListSerializer
@@ -31,7 +32,7 @@ class PerformanceListView(generics.ListAPIView):
         return qs
 
 
-class PerformanceDetailView(generics.RetrieveAPIView):
+class PerformanceDetailView(EnvelopeMixin, generics.RetrieveAPIView):
     """GET /api/performances/{id}/ — 14.2절"""
 
     queryset = Performance.objects.all()
@@ -41,7 +42,7 @@ class PerformanceDetailView(generics.RetrieveAPIView):
     permission_classes = [permissions.AllowAny]
 
 
-class PerformanceScheduleListView(generics.ListAPIView):
+class PerformanceScheduleListView(EnvelopeMixin, generics.ListAPIView):
     """GET /api/performances/{id}/schedules/ — 14.2절"""
 
     serializer_class = PerformanceScheduleSerializer
@@ -51,7 +52,7 @@ class PerformanceScheduleListView(generics.ListAPIView):
         return PerformanceSchedule.objects.filter(performance_id=self.kwargs["performance_id"])
 
 
-class ScheduleSeatListView(generics.ListAPIView):
+class ScheduleSeatListView(EnvelopeMixin, generics.ListAPIView):
     """GET /api/schedules/{id}/seats/ — 14.3절"""
 
     serializer_class = SeatSerializer
@@ -76,19 +77,48 @@ class SeatHoldView(APIView):
         return success_response()
 
 
-class AdminPerformanceCreateView(generics.CreateAPIView):
-    """POST /api/admin/performances/ — 11.1절 공연 관리"""
+class StaffPerformanceCreateView(EnvelopeMixin, generics.CreateAPIView):
+    """POST /api/staff/performances/ — 11.1절 공연 관리. STAFF/ADMIN 공용
+    (직원 페이지 '공연 올리기')."""
 
     queryset = Performance.objects.all()
     serializer_class = PerformanceDetailSerializer
-    permission_classes = [IsAdmin]
+    permission_classes = [IsStaffOrAdmin]
 
 
-class AdminPerformanceUpdateView(generics.UpdateAPIView):
-    """PATCH /api/admin/performances/{id}/"""
+class StaffPerformanceUpdateView(EnvelopeMixin, generics.UpdateAPIView):
+    """PATCH /api/staff/performances/{id}/"""
 
     queryset = Performance.objects.all()
     serializer_class = PerformanceDetailSerializer
     lookup_url_kwarg = "performance_id"
     lookup_field = "performance_id"
-    permission_classes = [IsAdmin]
+    permission_classes = [IsStaffOrAdmin]
+
+
+class StaffPerformanceScheduleCreateView(EnvelopeMixin, generics.CreateAPIView):
+    """POST /api/staff/performances/{performance_id}/schedules/ — 회차 등록.
+    공연은 회차가 하나 이상 있어야 좌석 판매가 가능하므로 '공연 올리기' 플로우의
+    필수 다음 단계다."""
+
+    serializer_class = PerformanceScheduleSerializer
+    permission_classes = [IsStaffOrAdmin]
+
+    def perform_create(self, serializer):
+        serializer.save(performance_id=self.kwargs["performance_id"])
+
+
+class StaffSeatBulkCreateView(APIView):
+    """POST /api/staff/schedules/{schedule_id}/seats/ — 좌석 일괄 등록.
+    요청 바디: {"seats": [{"seat_number": "A1", "seat_grade": "VIP", "seat_price": 150000}, ...]}"""
+
+    permission_classes = [IsStaffOrAdmin]
+
+    def post(self, request, schedule_id):
+        seats_data = request.data.get("seats", [])
+        for row in seats_data:
+            row["schedule"] = schedule_id
+        serializer = SeatSerializer(data=seats_data, many=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return success_response(serializer.data, status=201)

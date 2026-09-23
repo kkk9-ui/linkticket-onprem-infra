@@ -4,6 +4,7 @@
 from rest_framework import generics
 from rest_framework.views import APIView
 
+from common.mixins import EnvelopeMixin
 from common.permissions import IsAdmin
 from common.response import success_response
 from reservations.models import Reservation
@@ -13,7 +14,7 @@ from .models import Event
 from .serializers import EventSerializer
 
 
-class EventListView(generics.ListAPIView):
+class EventListView(EnvelopeMixin, generics.ListAPIView):
     """GET /api/events/"""
 
     queryset = Event.objects.all()
@@ -35,7 +36,7 @@ class EventParticipateView(APIView):
         return success_response({"eligible": True, "reward_id": reward.reward_id})
 
 
-class AdminEventCreateView(generics.CreateAPIView):
+class AdminEventCreateView(EnvelopeMixin, generics.CreateAPIView):
     """POST /api/admin/events/ — 10.7절/11.1절"""
 
     queryset = Event.objects.all()
