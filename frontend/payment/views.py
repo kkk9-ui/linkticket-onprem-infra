@@ -1,104 +1,115 @@
-﻿import hashlib
-import json
-from uuid import uuid4
+from rest_framework import status
 
-from django.conf import settings
-from django.shortcuts import redirect, render
-from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET, require_POST
-"""
-李몄“: 14.4??寃곗젣 ?붾㈃)
-"""
+from rest_framework.response import Response
+
 from rest_framework.views import APIView
 
-from common.response import success_response
-from coupons.models import Coupon
-from reservations.models import Reservation
+from rest_framework.permissions import AllowAny
 
-from . import services
-from .models import Payment
-from .serializers import PaymentCreateSerializer, PaymentDetailSerializer
+from django.contrib.auth import authenticate, login, logout, get_user_model
 
+from django.shortcuts import render, redirect
 
-class PaymentCreateView(APIView):
-    """POST /api/payments/ ??14.4??'寃곗젣?섍린' 踰꾪듉.
-    TODO(18??15.2??: request.user? reservation.member ?뚯쑀沅?寃利?common.permissions.IsOwner) 異붽?."""
+from .serializers import RegisterSerializer
+
+User = get_user_model()
+
+# 1. 회원가입 API (DRF)
+
+class RegisterView(APIView):
+
+    permission_classes = [AllowAny]
+    authentication_classes = [] 
+
 
     def post(self, request):
-        serializer = PaymentCreateSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
 
-        reservation = Reservation.objects.get(pk=data["reservation_id"])
-        coupon = Coupon.objects.get(pk=data["coupon_id"]) if data.get("coupon_id") else None
+        serializer = RegisterSerializer(data=request.data)
 
-        payment = services.confirm_payment(reservation, data["payment_method"], coupon)
-        return success_response(PaymentDetailSerializer(payment).data, status=201)
+        if serializer.is_valid():
 
+            serializer.save()
 
-class PaymentRefundView(APIView):
-    """POST /api/payments/{id}/refund/ - 결제 환불 API."""
+            return Response({"message": "회원가입 완료!"}, status=status.HTTP_201_CREATED)
 
-    def post(self, request, payment_id):
-        payment = Payment.objects.get(pk=payment_id)
-        services.refund_payment(payment)
-        return success_response(PaymentDetailSerializer(payment).data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
-from .forms import MockPaymentForm
-from .mock_data import PERFORMANCE, DATES, PRICING, CARDS, RECOMMENDATIONS, SEATS
-from .mock_services import create_mock_receipt
-from .venue_data import VENUE
-def context():
-    return {'performance': PERFORMANCE, 'dates': DATES, 'prices': PRICING, 'cards': CARDS, 'mock_config': {'seats': SEATS, 'prices': PRICING, 'fee': 2000, 'maxSeats': 4, 'dates': {d['id']: f"{d['id'][:4]}.{d['label']} {d['time']}" for d in DATES}}}
 
-def booking(request):
-    data = context()
-    data['venue'] = VENUE
-    data['venue_map_config'] = {'key': settings.KAKAO_MAP_JS_KEY, 'venue': VENUE}
-    return render(request, 'payment/payment.html', data)
+# 2. 로그인 API (DRF)
 
-@never_cache
-def checkout(request):
-    data = context()
-    # Reuse the pending attempt for retry/double-click handling. A new checkout
-    # after completion starts a new demo attempt.
-    if not request.session.get('payment_attempt') or request.session.get('payment_receipt'):
-        request.session['payment_attempt'] = uuid4().hex
-    data['payment_error'] = request.session.pop('payment_error', '')
-    data['payment_attempt'] = request.session['payment_attempt']
-    return render(request, 'payment/checkout.html', data)
+# 2. 로그인 API (DRF)
+class LoginView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = [] 
 
-@require_POST
-@never_cache
-def process_mock_payment(request):
-    form = MockPaymentForm(request.POST)
-    if not form.is_valid():
-        request.session['payment_error'] = ' '.join(str(error) for errors in form.errors.values() for error in errors)
-        return redirect('payment:checkout')
-    data = form.cleaned_data
-    if data['attempt'] != request.session.get('payment_attempt'):
-        request.session['payment_error'] = '寃곗젣 ?붾㈃???덈줈 ?닿퀬 ?ㅼ떆 ?쒕룄?댁＜?몄슂.'
-        return redirect('payment:checkout')
-    fingerprint = hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    previous = request.session.get('payment_receipt')
-    if previous and previous.get('attempt') == data['attempt']:
-        if previous.get('fingerprint') != fingerprint:
-            request.session['payment_error'] = '泥섎━??寃곗젣 ?붿껌?낅땲?? 寃곗젣 ?붾㈃???ㅼ떆 ?댁뼱二쇱꽭??'
-            return redirect('payment:checkout')
-    else:
-        receipt = create_mock_receipt(data)
-        receipt.update(attempt=data['attempt'], fingerprint=fingerprint)
-        request.session['payment_receipt'] = receipt
-    return redirect('payment:complete')
+    def post(self, request):
+        print("받은 데이터:", request.data)  # 터미널에 데이터 출력
+        username = request.data.get('username')
+        password = request.data.get('password')
+        
+        try:
+            # 1. DB에서 아이디로 유저를 직접 찾습니다.
+            user = User.objects.get(username=username)
+            print("찾은 유저:", user)
+            
+            # 2. 비밀번호가 일치하는지 직접 검증합니다.
+            if user.check_password(password):
+                login(request, user)  # 세션 생성 (로그인 처리)
+                return Response({"message": "로그인 성공!"}, status=status.HTTP_200_OK)
+            else:
+                print("비밀번호 불일치")
+                return Response({"error": "아이디 또는 비밀번호가 잘못되었습니다."}, status=status.HTTP_400_BAD_REQUEST)
+                
+        except User.DoesNotExist:
+            print("존재하지 않는 유저")
+            return Response({"error": "아이디 또는 비밀번호가 잘못되었습니다."}, status=status.HTTP_400_BAD_REQUEST)
 
-@require_GET
-@never_cache
-def payment_complete(request):
-    receipt = request.session.get('payment_receipt')
-    if not receipt:
-        return redirect('payment:checkout')
-    data = context()
-    data['receipt'] = receipt
-    data['recommendations'] = RECOMMENDATIONS
-    return render(request, 'payment/payment_complete.html', data)
+       
+
+# 3. 회원가입 웹페이지 렌더링
+
+def register_view(request):
+
+    return render(request, 'accounts/register.html')
+
+
+
+# 4. 로그인 웹페이지 렌더링 (통합 UI를 쓰므로 동일하게 register.html 연결)
+
+def login_view(request):
+
+    return render(request, 'accounts/register.html')
+
+
+# 5. 로그아웃
+def logout_view(request):
+    logout(request)
+    return redirect('/')
+
+
+# 6. 아이디 중복확인
+class CheckUsernameView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        username = request.query_params.get('username', '').strip()
+        if not username:
+            return Response({"available": False, "message": "아이디를 입력해주세요."})
+        if User.objects.filter(username=username).exists():
+            return Response({"available": False, "message": "이미 사용 중인 아이디입니다."})
+        return Response({"available": True, "message": "사용 가능한 아이디입니다."})
+
+# 7. 이메일 중복확인
+class CheckEmailView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        email = request.query_params.get('email', '').strip()
+        if not email:
+            return Response({"available": False, "message": "이메일을 입력해주세요."})
+        if User.objects.filter(email__iexact=email).exists():
+            return Response({"available": False, "message": "이미 사용 중인 이메일입니다."})
+        return Response({"available": True, "message": "사용 가능한 이메일입니다."})
